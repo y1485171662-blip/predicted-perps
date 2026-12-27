@@ -54,11 +54,18 @@ def validate(order):
         raise ValueError(f"bad side {order['side']}")
     if float(order["qty"]) <= 0:
         raise ValueError(f"bad qty {order['qty']}")
+    if float(order["qty"]) > 100000:
+        raise ValueError(f"qty {order['qty']} above max_qty 100000 (fat-finger guard)")
 
 
 def build_orders():
     raw = os.environ.get("PREDICTED_PLAN_JSON", "")
     plan = json.loads(raw) if raw else DEFAULT_PLAN
+    if not plan:
+        raise ValueError("empty plan: refusing to build zero orders")
+    seen = [p["symbol"] for p in plan]
+    if len(seen) != len(set(seen)):
+        raise ValueError("duplicate symbol in plan: one leg per perp")
     orders = []
     for i, p in enumerate(plan):
         o = {"client_order_id": f"mf1.{COMMIT8}.{i + 1}",
@@ -88,6 +95,8 @@ def main():
     orders = build_orders()
     live = os.environ.get("PREDICTED_LIVE") == "1"
     print(f"orders={len(orders)} live={live} asset_class={ASSET_CLASS}")
+    longs = sum(1 for o in orders if o["side"] == "buy")
+    print(f"legs long={longs} short={len(orders) - longs} (hedged book)")
     for o in orders:
         print(" ", json.dumps(o))
     if not live:
